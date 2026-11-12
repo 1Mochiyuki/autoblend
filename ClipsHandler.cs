@@ -1,220 +1,112 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Avalonia.Platform.Storage;
 
-public record AudioFixOptions(bool CombineGameAudio, bool CombineMicAudio, bool CombineDiscordAudio, bool CombineMusicAudio, bool CombineDesktopAudio, bool UseMaster, bool RemoveEmptyAudioChannels);
 
-public record FixResult(int SuccessCount, int FailCount, List<string> Errors)
-{
-    public bool IsSuccess => FailCount == 0;
-}
-
-class ClipsHandler
+namespace autoblend
 {
 
-    public string? UploadErrorMessage { get; private set; }
-    private List<IStorageItem> ValidClips { get; } = [];
-    private List<IStorageItem> InvalidClips { get; } = [];
-    private List<IStorageItem> AudioFixedClips { get; } = [];
-    private List<IStorageItem> FrameBlendedClips { get; } = [];
-
-    // channel tag name -> fallback audio stream index (channel N -> 0:a:N-1)
-    private static readonly Dictionary<string, int> ChannelFallbackIndices = new(StringComparer.OrdinalIgnoreCase)
+    class ClipsHandler
     {
-        ["mic"] = 0,
-        ["game"] = 1,
-        ["discord"] = 2,
-        ["music"] = 3,
-        ["desktop"] = 4,
-        ["master"] = 5,
-    };
 
-    private sealed record AudioStreamInfo(int AbsoluteIndex, string? Title);
+        public string? UploadErrorMessage { get; set; }
+        private List<IStorageItem> ValidClips { get; } = [];
+        private List<IStorageItem> InvalidClips { get; } = [];
 
-    // ffprobe lists every audio stream with its absolute index and optional title tag.
-    private async Task<List<AudioStreamInfo>?> ProbeAudioStreamsAsync(string inputPath, CancellationToken ct)
-    {
-        try
+        // Clip audio layout: mic = 0, game = 1, discord = 2, music = 3, desktop = 4, master track = 5 (audio stream indexes).
+        // Each channel is resolved by its title tag ("mic", "game", ...) when the clip has one,
+        // otherwise it falls back to the fixed index above (see AudioChannel in AudioFixer.cs).
+
+        public List<IStorageItem> ProcessUploadedClips(IStorageItem[] uploadedClips)
         {
-            var args = $"-v error -select_streams a -show_entries stream=index:stream_tags=title -of json \"{inputPath}\"";
-            var json = await RunToolAsync("ffprobe", args, ct);
 
-            var streams = new List<AudioStreamInfo>();
-            using var doc = JsonDocument.Parse(json);
-            foreach (var stream in doc.RootElement.GetProperty("streams").EnumerateArray())
+            ValidClips.Clear();
+
+            UploadErrorMessage = null;
+
+
+            foreach (var file in uploadedClips)
             {
-                var index = stream.GetProperty("index").GetInt32();
-                string? title = null;
-                if (stream.TryGetProperty("tags", out var tags) &&
-                    tags.TryGetProperty("title", out var titleTag) &&
-                    titleTag.ValueKind == JsonValueKind.String)
+                if (file.Name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
                 {
-                    title = titleTag.GetString();
-                }
-                streams.Add(new AudioStreamInfo(index, title));
-            }
-            return streams;
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            return null;
-        }
-    }
+                    ValidClips.Add(file);
 
-    // resolves a channel to a stream selector: the stream tagged with the channel name
-    // if one exists, otherwise the channel's fixed index
-    private static string ResolveChannelInput(List<AudioStreamInfo>? audioStreams, string channelName)
-    {
-        var tagged = audioStreams?.FirstOrDefault(s =>
-            string.Equals(s.Title?.Trim(), channelName, StringComparison.OrdinalIgnoreCase));
-        return tagged is not null ? $"0:{tagged.AbsoluteIndex}" : $"0:a:{ChannelFallbackIndices[channelName]}";
-    }
-
-
-    public List<IStorageItem> ProcessUploadedClips(IStorageItem[] uploadedClips)
-    {
-
-        ValidClips.Clear();
-
-        UploadErrorMessage = null;
-
-
-        foreach (var file in uploadedClips)
-        {
-            if (file.Name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
-            {
-                ValidClips.Add(file);
-
-            }
-            else
-            {
-
-                InvalidClips.Add(file);
-            }
-
-
-        }
-        if (InvalidClips.Count > 0)
-        {
-            UploadErrorMessage = InvalidClips.Count > 1 ? $"{InvalidClips.Count} files were of the wrong type and were ignored. Only .mp4 is supported" : $"\"{InvalidClips.First().Name}\" is of the wrong type and was ignored. Only .mp4 is supported";
-        }
-        return ValidClips;
-
-    }
-
-
-    public record ProcessResult(int SuccessCount, int FailCount, List<string> Errors)
-    {
-        public bool IsSuccess => FailCount == 0 && Errors.Count == 0;
-    };
-
-    // Clip audio layout: mic = 0, game = 1, discord = 2, music = 3, desktop = 4, master track = 5 (audio stream indexes).
-    // Each channel is resolved by its title tag ("mic", "game", ...) when the clip has one,
-    // otherwise it falls back to the fixed index above.
-    public async Task<ProcessResult> FixClipAudioChannels(AudioFixOptions options, CancellationToken ct)
-    {
-
-        Console.WriteLine("options: mic: {0}, game: {1}, discord: {2}, music: {3}, desktop: {4}, use master track: {5}",
-                          options.CombineMicAudio,
-                          options.CombineGameAudio,
-                          options.CombineDiscordAudio,
-                          options.CombineMusicAudio,
-                          options.CombineDesktopAudio,
-                          options.UseMaster);
-        var errors = new List<string>();
-        var successCount = 0;
-        foreach (var clip in ValidClips)
-        {
-            var inputPath = clip.Path.LocalPath;
-            var outputPath = Path.Combine(
-                Path.GetDirectoryName(inputPath)!,
-                $"{Path.GetFileNameWithoutExtension(inputPath)}-AUDIO-FIX.mp4");
-
-            try
-            {
-                var audioStreams = await ProbeAudioStreamsAsync(inputPath, ct);
-
-                string args;
-                if (options.UseMaster)
-                {
-                    args = $"-i \"{inputPath}\" -map 0:v -map {ResolveChannelInput(audioStreams, "master")} -c:v copy -c:a aac \"{outputPath}\"";
                 }
                 else
                 {
-                    var selectedChannels = new List<string>();
-                    if (options.CombineMicAudio) selectedChannels.Add("mic");
-                    if (options.CombineGameAudio) selectedChannels.Add("game");
-                    if (options.CombineDiscordAudio) selectedChannels.Add("discord");
-                    if (options.CombineMusicAudio) selectedChannels.Add("music");
-                    if (options.CombineDesktopAudio) selectedChannels.Add("desktop");
 
-                    if (selectedChannels.Count == 0)
-                    {
-                        throw new InvalidOperationException("no audio channels were selected to combine");
-                    }
-
-                    var inputs = string.Concat(selectedChannels.Select(c => $"[{ResolveChannelInput(audioStreams, c)}]"));
-                    args = $"-i \"{inputPath}\" -filter_complex \"{inputs}amix=inputs={selectedChannels.Count}:duration=longest[aout]\" -map 0:v -map \"[aout]\" -c:v copy -c:a aac \"{outputPath}\"";
+                    InvalidClips.Add(file);
                 }
 
-                await RunToolAsync("ffmpeg", args, ct);
-                AudioFixedClips.Add(clip);
-                successCount++;
+
             }
-            catch (InvalidOperationException e)
+            if (InvalidClips.Count > 0)
             {
-                errors.Add($"{clip.Name}: {e.Message}");
+                UploadErrorMessage = InvalidClips.Count > 1 ? $"{InvalidClips.Count} files were of the wrong type and were ignored. Only .mp4 is supported" : $"\"{InvalidClips.First().Name}\" is of the wrong type and was ignored. Only .mp4 is supported";
             }
-        }
-        ValidClips.Clear();
-        InvalidClips.Clear();
-        return new ProcessResult(successCount, errors.Count, errors);
-    }
+            return ValidClips;
 
-
-    public async Task<ProcessResult> FrameBlendClips(CancellationToken ct)
-    {
-        var errors = new List<string>();
-        var successCount = 0;
-        foreach (var clip in ValidClips)
-        {
-
-
-            FrameBlendedClips.Add(clip);
         }
 
-        AudioFixedClips.Clear();
-        ValidClips.Clear();
-        InvalidClips.Clear();
 
-        return new ProcessResult(successCount, errors.Count, errors);
-    }
-
-    private static async Task<string> RunToolAsync(string toolName, string args, CancellationToken ct)
-    {
-        var processInfo = new ProcessStartInfo
+        // when onOutput is set, every stdout/stderr line is streamed to it while the tool runs;
+        // the returned string is still the full stdout, and stderr stays buffered for error messages
+        public static async Task<string> RunToolAsync(string toolName, string args, CancellationToken ct, Action<string>? onOutput = null)
         {
-            FileName = toolName,
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
+            var processInfo = new ProcessStartInfo
+            {
+                FileName = toolName,
+                Arguments = args,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
 
-        };
-        using var process = new Process { StartInfo = processInfo };
-        using var register = ct.Register(() => process.Kill(entireProcessTree: true));
-        process.Start();
+            };
+            using var process = new Process { StartInfo = processInfo };
+            using var register = ct.Register(() => process.Kill(entireProcessTree: true));
 
-        var output = await process.StandardOutput.ReadToEndAsync(ct);
-        var error = await process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct);
+            var output = new StringBuilder();
+            var error = new StringBuilder();
 
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"{toolName} failed {error}");
+            // the data handlers run on threadpool threads, so the builders are touched under a lock
+            process.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data is null) return;
+                lock (output)
+                {
+                    output.AppendLine(e.Data);
+                }
+                onOutput?.Invoke(e.Data);
+            };
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (e.Data is null) return;
+                lock (error)
+                {
+                    error.AppendLine(e.Data);
+                }
+                onOutput?.Invoke(e.Data);
+            };
+
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            await process.WaitForExitAsync(ct);
+            process.WaitForExit(); // without timeout: flushes the async streams so no tail lines are lost
+
+            if (process.ExitCode != 0)
+            {
+                string stderr;
+                lock (error)
+                {
+                    stderr = error.ToString();
+                }
+                throw new InvalidOperationException($"{toolName} failed {stderr}");
+            }
+            return output.ToString();
         }
-        return output;
-    }
 
+    }
 }

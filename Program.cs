@@ -11,6 +11,8 @@ class Program
         .UsePlatformDetect();
 }
 
+
+
 class App : Application
 {
     public override void Initialize()

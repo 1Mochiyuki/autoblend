@@ -103,7 +103,7 @@ public class Toolbar : DockPanel
         return optionsMenuItem;
     }
 
-    private MenuItem CreateSettingsMenuItem()
+    private static MenuItem CreateSettingsMenuItem()
     {
         var settingsMenuItem = new MenuItem
         {
