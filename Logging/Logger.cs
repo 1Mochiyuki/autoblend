@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia.Threading;
 
-namespace autoblend
+namespace AutoBlend.Logging
 {
     public static class Logger
     {

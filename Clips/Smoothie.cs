@@ -1,6 +1,8 @@
 using Avalonia.Platform.Storage;
+using AutoBlend.Logging;
+using AutoBlend.Results;
 
-namespace autoblend
+namespace AutoBlend.Clips
 {
     public class Smoothie
     {

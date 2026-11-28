@@ -1,7 +1,11 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia.Platform.Storage;
+using AutoBlend.Clips;
+using AutoBlend.Logging;
+using AutoBlend.Results;
 
-namespace autoblend
+namespace AutoBlend.Audio
 {
     public class AudioFixer(IStorageProvider storageProvider)
     {
@@ -23,11 +27,28 @@ namespace autoblend
         {
             try
             {
-                var args = $"-v error -select_streams a -show_entries stream=index:stream_tags=title -of json \"{inputPath}\"";
-                var json = await ClipsHandler.RunToolAsync("ffprobe", args, ct);
+                var startInfo = new ProcessStartInfo("ffprobe")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                foreach (var arg in new[] { "-v", "error", "-select_streams", "a", "-show_entries", "stream=index:stream_tags=title", "-of", "json", inputPath })
+                {
+                    startInfo.ArgumentList.Add(arg);
+                }
+
+                var result = await Process.RunAndCaptureTextAsync(startInfo, ct);
+                if (result.ExitStatus.Canceled)
+                {
+                    throw new OperationCanceledException(ct);
+                }
+                if (result.ExitStatus.ExitCode != 0)
+                {
+                    return null;
+                }
 
                 var streams = new List<AudioStreamInfo>();
-                using var doc = JsonDocument.Parse(json);
+                using var doc = JsonDocument.Parse(result.StandardOutput);
                 foreach (var stream in doc.RootElement.GetProperty("streams").EnumerateArray())
                 {
                     var index = stream.GetProperty("index").GetInt32();
@@ -59,7 +80,7 @@ namespace autoblend
 
 
 
-        public async Task<FixResult> CombineAudioChannels(List<IStorageItem> validClips, CancellationToken ct, params AudioChannel[] channels)
+        public async Task<ProcessResult> CombineAudioChannels(List<IStorageItem> validClips, CancellationToken ct, params AudioChannel[] channels)
         {
             var errors = new List<string>();
             var audioFixedClips = new List<IStorageItem>();

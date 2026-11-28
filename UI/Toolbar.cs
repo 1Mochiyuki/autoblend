@@ -1,4 +1,7 @@
 using Avalonia.Controls;
+using AutoBlend.Settings;
+
+namespace AutoBlend.UI;
 
 public class Toolbar : DockPanel
 {
@@ -76,7 +79,6 @@ public class Toolbar : DockPanel
     private static MenuItem CreateCheckableItem(string header) => new()
     {
         Header = header,
-        ToggleType = MenuItemToggleType.CheckBox,
         StaysOpenOnClick = true
     };
 
@@ -98,17 +100,18 @@ public class Toolbar : DockPanel
                 _frameBlendOnlyItem
             }
         };
-
-
         return optionsMenuItem;
     }
 
-    private static MenuItem CreateSettingsMenuItem()
+    private MenuItem CreateSettingsMenuItem()
     {
         var settingsMenuItem = new MenuItem
         {
-            Header = "_Settings"
+            Header = "_Settings",
+            ItemsSource = new[] { _saveSettingsItem }
+
         };
+        _saveSettingsItem.Click += (_, _) => SaveSettingsClicked?.Invoke(this, EventArgs.Empty);
 
 
         return settingsMenuItem;
@@ -127,11 +130,18 @@ public class Toolbar : DockPanel
         return loggerMenuItem;
     }
 
-    public AppSettings CaptureSettings => new(
-    CombineGameAudio, CombineMicAudio, CombineDiscordAudio, CombineMusicAudio, CombineDesktopAudio, UseMaster, RemoveEmptyAudioChannels
-    );
+    public ClipSettings CaptureSettings => new()
+    {
+        CombineGameAudio = CombineGameAudio,
+        CombineMicAudio = CombineMicAudio,
+        CombineDiscordAudio = CombineDiscordAudio,
+        CombineMusicAudio = CombineMusicAudio,
+        CombineDesktopAudio = CombineDesktopAudio,
+        UseMaster = UseMaster,
+        RemoveEmptyAudioChannels = RemoveEmptyAudioChannels
+    };
 
-    public void ApplySettings(AppSettings s)
+    public void ApplySettings(ClipSettings s)
     {
         _gameItem.IsChecked = s.CombineGameAudio;
         _micItem.IsChecked = s.CombineMicAudio;

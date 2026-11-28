@@ -6,8 +6,10 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using AutoBlend.Logging;
+using Avalonia.Input;
 
-namespace autoblend
+namespace AutoBlend.UI
 {
     public class LoggerWindow : Window
     {
@@ -35,11 +37,11 @@ namespace autoblend
             Content = _logList;
         }
 
-        private sealed class LogListBox : ListBox
+        private sealed class LogListBox : ItemsControl
         {
             public ScrollViewer? Scroller { get; private set; }
 
-            protected override Type StyleKeyOverride => typeof(ListBox);
+            protected override Type StyleKeyOverride => typeof(ItemsControl);
 
             protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
             {
@@ -77,10 +79,12 @@ namespace autoblend
                 VerticalAlignment = VerticalAlignment.Top,
             };
 
-            var message = new TextBlock
+            var message = new SelectableTextBlock
             {
                 Text = entry?.Message ?? string.Empty,
                 Foreground = Brushes.WhiteSmoke,
+                SelectionBrush = Brushes.CornflowerBlue,
+                Cursor = new Cursor(StandardCursorType.Ibeam),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 8, 2),
             };

@@ -4,10 +4,10 @@ using System.Text.Json;
 using Avalonia.Platform.Storage;
 
 
-namespace autoblend
+namespace AutoBlend.Clips
 {
 
-    class ClipsHandler
+    public class ClipsHandler
     {
 
         public string? UploadErrorMessage { get; set; }

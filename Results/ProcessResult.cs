@@ -1,7 +1,7 @@
 
 using Avalonia.Platform.Storage;
 
-namespace autoblend
+namespace AutoBlend.Results
 {
     public readonly union ProcessResult(Completed, CompletedWithErrors);
 

@@ -1,11 +1,20 @@
 ﻿using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Themes.Fluent;
+using AvaloniaUIKit;
+using AutoBlend.UI;
+using HanumanInstitute.LibMpv.Core;
 
-class Program
+namespace AutoBlend;
+
+internal class Program
 {
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        MpvApi.RootPath = Path.Combine(AppContext.BaseDirectory, "mpv");
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+
+    }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
         .UsePlatformDetect();
@@ -13,11 +22,11 @@ class Program
 
 
 
-class App : Application
+internal class App : Application
 {
     public override void Initialize()
     {
-        Styles.Add(new FluentTheme());
+        Styles.Add(new UIKitTheme());
     }
 
     public override void OnFrameworkInitializationCompleted()

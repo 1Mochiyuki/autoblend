@@ -1,15 +1,23 @@
 using System.Text.Json;
 
-public record AppSettings(
-bool CombineGameAudio, bool CombineMicAudio, bool CombineDiscordAudio, bool CombineMusicAudio, bool CombineDesktopAudio, bool UseMaster, bool RemoveEmptyAudioChannels
-)
+namespace AutoBlend.Settings;
+
+public record ClipSettings
 {
-    public static AppSettings Defaults => new(false, false, false, false, false, false, false);
+    public bool CombineGameAudio { get; init; }
+    public bool CombineMicAudio { get; init; }
+    public bool CombineDiscordAudio { get; init; }
+    public bool CombineMusicAudio { get; init; }
+    public bool CombineDesktopAudio { get; init; }
+    public bool UseMaster { get; init; }
+    public bool RemoveEmptyAudioChannels { get; init; }
+
+    public static ClipSettings Defaults => new();
 
     private static string SettingsPath => Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Autoblend", "settings.json"
     );
-    public static AppSettings Load()
+    public static ClipSettings Load()
     {
         var path = Path.GetDirectoryName(SettingsPath)!;
         if (!Directory.Exists(path))
@@ -23,13 +31,8 @@ bool CombineGameAudio, bool CombineMicAudio, bool CombineDiscordAudio, bool Comb
             throw new Exception("what the fuck");
         }
 
-        var settingsJson = JsonSerializer.Deserialize<AppSettings>(settingsText);
-        if (settingsJson is null)
-        {
-            return new(false, false, false, false, false, false, false);
-        }
 
-        return settingsJson;
+        return JsonSerializer.Deserialize<ClipSettings>(settingsText) ?? Defaults;
 
     }
     public void Save()
